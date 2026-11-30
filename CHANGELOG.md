@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.9 — 2026-11-30
+
+- Upgrade CI to Python 3.15.2 (#21)
+
 ## 0.2.8 — 2026-11-30
 
 - chore(deps): update non-major dependencies (#19)
