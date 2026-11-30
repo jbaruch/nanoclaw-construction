@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8 — 2026-11-30
+
+- chore(deps): update non-major dependencies (#19)
+
 ## 0.2.7 — 2026-11-30
 
 - chore(deps-dev): bump ruff from 0.17.4 to 0.17.6 (#18)
