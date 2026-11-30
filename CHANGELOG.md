@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6 — 2026-11-30
+
+- chore(deps): make Renovate the only dependency scanner (#14)
+
 ## 0.2.5 — 2026-11-15
 
 - chore: refresh the Tessl-generated ignore block (#13)
