@@ -345,6 +345,9 @@ def render(page: str, width: int, height: int) -> Path:
                     "--disable-gpu",
                     "--hide-scrollbars",
                     "--allow-file-access-from-files",
+                    # The sheet uses local files. Keep Chromium startup off the shared proxy.
+                    "--no-proxy-server",
+                    "--disable-background-networking",
                     f"--user-data-dir={profile}",
                     "--virtual-time-budget=15000",
                     f"--window-size={width},{height}",

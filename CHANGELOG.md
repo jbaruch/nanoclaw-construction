@@ -1,5 +1,7 @@
 # Changelog
 
+- fix(construction-site): keep headless Chromium off the proxy
+
 ## 0.2.9 — 2026-11-30
 
 - Upgrade CI to Python 3.15.2 (#21)
