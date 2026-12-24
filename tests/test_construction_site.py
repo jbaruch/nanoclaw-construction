@@ -6,6 +6,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -299,6 +300,33 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(
             sorted(p.name for p in output.parent.iterdir()), ["sheet.html", "sheet.png"]
         )
+
+    def test_chromium_disables_proxy_and_background_networking_with_inherited_env(
+        self,
+    ) -> None:
+        bin_dir = self.enterContext(tempfile.TemporaryDirectory())
+        chromium = Path(bin_dir) / "chromium"
+        chromium.write_text(
+            """#!/bin/bash
+set -euo pipefail
+for arg in "$@"; do
+    case "$arg" in
+        --screenshot=*) printf '%s\\n' "$HTTPS_PROXY" "$@" > "${arg#--screenshot=}"; exit 0 ;;
+    esac
+done
+exit 1
+"""
+        )
+        chromium.chmod(0o700)
+        proxy = "http://proxy.example.invalid:8080"
+        with mock.patch.dict(os.environ, {"PATH": bin_dir, "HTTPS_PROXY": proxy}):
+            output = frames.render("<html></html>", 100, 100)
+        self.addCleanup(shutil.rmtree, output.parent)
+
+        inherited_proxy, *args = output.read_text().splitlines()
+        self.assertEqual(inherited_proxy, proxy)
+        self.assertIn("--no-proxy-server", args)
+        self.assertIn("--disable-background-networking", args)
 
     def test_the_browser_profile_is_removed_after_the_screenshot(self) -> None:
         profiles = []
