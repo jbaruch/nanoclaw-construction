@@ -13,6 +13,8 @@ agentModel: "claude-opus-5-5[1m]"
 
 # Construction Site
 
+Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-construction__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
+
 This skill is an action router — pick the step that matches the user's intent and execute only that step. Do not run other steps; do not parallelize. A question from the owner uses Step 1. A scheduled wake whose script output has `site_date` uses Step 2.
 
 ## Step 1 — Answer A Site Question
@@ -20,7 +22,7 @@ This skill is an action router — pick the step that matches the user's intent 
 For a past day, try its saved digest first:
 
 ```bash
-python3 /home/node/.claude/skills/tessl__construction-site/scripts/frames.py digest --date <YYYY-MM-DD>
+python3 "${SKILL_MOUNT}construction-site/scripts/frames.py" digest --date <YYYY-MM-DD>
 ```
 
 With `availability: "available"`, answer from its `lines` and `health`. Otherwise read the frames for that day. For today, always read the frames. Read and follow the whole procedure:
@@ -29,7 +31,7 @@ With `availability: "available"`, answer from its `lines` and `health`. Otherwis
 skills/construction-site/references/reading-frames.md
 ```
 
-At `/home/node/.claude/skills/tessl__construction-site/references/reading-frames.md`.
+At `${SKILL_MOUNT}construction-site/references/reading-frames.md`.
 
 Answer in Russian, in this order:
 
@@ -48,7 +50,7 @@ Read and follow the whole procedure for the wake's `site_date`:
 skills/construction-site/references/reading-frames.md
 ```
 
-At `/home/node/.claude/skills/tessl__construction-site/references/reading-frames.md`.
+At `${SKILL_MOUNT}construction-site/references/reading-frames.md`.
 
 Write a private JSON file with exactly these fields, and with `lines` in Russian:
 
@@ -59,7 +61,7 @@ Write a private JSON file with exactly these fields, and with `lines` in Russian
 Save it:
 
 ```bash
-python3 /home/node/.claude/skills/tessl__construction-site/scripts/frames.py save-digest --hours <hours> --every <every> < /tmp/construction-digest.json
+python3 "${SKILL_MOUNT}construction-site/scripts/frames.py" save-digest --hours <hours> --every <every> < /tmp/construction-digest.json
 ```
 
 A success prints the saved path. The morning brief reads the digest, so send nothing to the chat and produce no output. A failed save prints a repair on stderr: send that to the chat in Russian, since the brief would otherwise only say the digest is unavailable. Finish here.

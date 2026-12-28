@@ -2,7 +2,7 @@
 
 ## 0.2.11 — 2026-12-28
 
-- Publish the same committed version to Tessl and ACR independently.
+- ci(publish): publish Construction to ACR alongside Tessl (#24)
 
 ## 0.2.10 — 2026-12-24
 

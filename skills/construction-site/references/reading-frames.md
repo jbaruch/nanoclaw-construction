@@ -13,25 +13,25 @@ The frames are read-only at `/workspace/extra/construction-site/YYYY/MM/DD/<capt
 1. Get the numbers. Its `problems` are the camera's problems, and they go first in the answer.
 
    ```bash
-   python3 /home/node/.claude/skills/tessl__construction-site/scripts/frames.py health --date <D> --hours <hours> --every <every>
+   python3 "${SKILL_MOUNT}construction-site/scripts/frames.py" health --date <D> --hours <hours> --every <every>
    ```
 
 2. Get one frame an hour for that day and for the day before, then read each PNG the commands return.
 
    ```bash
-   python3 /home/node/.claude/skills/tessl__construction-site/scripts/frames.py sheet --date <D> --window <hours> --step 60
+   python3 "${SKILL_MOUNT}construction-site/scripts/frames.py" sheet --date <D> --window <hours> --step 60
    ```
 
 3. Where two hours differ, get every frame in that window.
 
    ```bash
-   python3 /home/node/.claude/skills/tessl__construction-site/scripts/frames.py sheet --date <D> --window <from>-<to> --step <every>
+   python3 "${SKILL_MOUNT}construction-site/scripts/frames.py" sheet --date <D> --window <from>-<to> --step <every>
    ```
 
 4. Crop the region at full resolution, before and after. `--crop` is `x,y,w,h` in full-frame pixels, and `--tile` set to the crop's width keeps it 1:1. Repeat `--at` to compare any days. A manual capture needs `--kind manual`.
 
    ```bash
-   python3 /home/node/.claude/skills/tessl__construction-site/scripts/frames.py sheet --at <YYYY-MM-DDTHH:MM> --at <YYYY-MM-DDTHH:MM> --crop <x,y,w,h> --tile <w> --cols 2
+   python3 "${SKILL_MOUNT}construction-site/scripts/frames.py" sheet --at <YYYY-MM-DDTHH:MM> --at <YYYY-MM-DDTHH:MM> --crop <x,y,w,h> --tile <w> --cols 2
    ```
 
 Hourly thumbnails miss vehicles and fresh ruts. Don't call a day quiet from step 2 alone if anything in it differs.

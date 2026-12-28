@@ -19,7 +19,7 @@ class SkillPathsTests(unittest.TestCase):
         self.assertIn("rules/nanoclaw-skill-root.md", manifest["rules"])
         text = (SKILL / "SKILL.md").read_text()
         targets = re.findall(
-            r"python3 /home/node/\.claude/skills/tessl__construction-costs/(scripts/[A-Za-z0-9_.-]+)",
+            r'python3 "?\$\{SKILL_MOUNT\}construction-costs/(scripts/[A-Za-z0-9_.-]+)',
             text,
         )
         self.assertEqual(set(targets), {"scripts/costs.py"})
@@ -49,7 +49,7 @@ class SkillPathsTests(unittest.TestCase):
         self.assertTrue((site / script.group(1)).is_file())
         documents = text + (site / "references/reading-frames.md").read_text()
         targets = re.findall(
-            r"python3 /home/node/\.claude/skills/tessl__construction-site/(scripts/[A-Za-z0-9_.-]+)",
+            r'python3 "?\$\{SKILL_MOUNT\}construction-site/(scripts/[A-Za-z0-9_.-]+)',
             documents,
         )
         self.assertEqual(set(targets), {"scripts/frames.py"})
