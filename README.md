@@ -56,9 +56,9 @@ for checking changes to [renovate.json](renovate.json).
 ## Review and Publication
 
 The `.github/fleet-review-enabled` marker enrolls independent policy and code
-quality review. `.github/workflows/publish.yml` publishes each merge to `main`
-through the shared coding-policy publish workflow, like the other NanoClaw
-plugins, and stamps `CHANGELOG.md`.
+quality review. To release, bump the version in both `.tessl-plugin/plugin.json`
+and `agent-plugin.yaml` and update `CHANGELOG.md` in the PR. On merge to `main`,
+the publish workflow sends that version to Tessl and ACR independently.
 
 Publication does not establish native runtime acceptance. This package contains
 no financial data or credentials.
