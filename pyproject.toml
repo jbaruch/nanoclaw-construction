@@ -8,5 +8,5 @@ ignore = ["E501"]
 [tool.pyright]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
-include = ["skills/construction-costs/scripts", "skills/construction-site/scripts", "tests"]
+include = ["skills/construction-costs/scripts", "skills/construction-site/scripts", "tests", ".github/scripts"]
 extraPaths = ["skills/construction-costs/scripts", "skills/construction-site/scripts"]

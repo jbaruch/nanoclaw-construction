@@ -1,11 +1,16 @@
-[![tessl](https://img.shields.io/endpoint?url=https%3A%2F%2Fapi.tessl.io%2Fv1%2Fbadges%2Fjbaruch%2Fnanoclaw-construction)](https://tessl.io/registry/jbaruch/nanoclaw-construction)
-
 # NanoClaw Construction
 
 Overlay for the house build: the site camera, and the construction payments sheet
 tracked in [nanoclaw#1039](https://github.com/jbaruch/nanoclaw/issues/1039).
 
 ## Install
+
+```sh
+acr install github:jbaruch/nanoclaw-construction
+acr realize
+```
+
+If your deployment cannot consume ACR yet, use the legacy Tessl fallback below. Ask the operator to migrate the deployment to ACR when supported.
 
 ```sh
 tessl install jbaruch/nanoclaw-construction
@@ -56,9 +61,10 @@ for checking changes to [renovate.json](renovate.json).
 ## Review and Publication
 
 The `.github/fleet-review-enabled` marker enrolls independent policy and code
-quality review. `.github/workflows/publish.yml` publishes each merge to `main`
-through the shared coding-policy publish workflow, like the other NanoClaw
-plugins, and stamps `CHANGELOG.md`.
+quality review. To release, bump the version in both `.tessl-plugin/plugin.json`
+and `agent-plugin.yaml` and update `CHANGELOG.md` in the PR. On merge to `main`,
+the publish workflow sends that version to Tessl and ACR independently.
+Only a change confined to `.github/pull_request_template.md` may keep the current version. The PR check compares the proposed merge with its base.
 
 Publication does not establish native runtime acceptance. This package contains
 no financial data or credentials.

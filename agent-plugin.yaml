@@ -1,0 +1,23 @@
+schemaVersion: 1
+name: jbaruch/nanoclaw-construction
+version: 0.2.11
+description: Read the house build's site camera and review source-cited construction
+  payment proposals through protected owner callbacks and a host-owned append journal.
+source:
+  repository: https://github.com/jbaruch/nanoclaw-construction
+  tesslIdentity: jbaruch/nanoclaw-construction
+artifacts:
+  rules:
+    - id: nanoclaw-skill-root
+      path: rules/nanoclaw-skill-root.md
+      activation:
+        mode: paths
+        paths:
+          - skills/construction-costs/SKILL.md
+          - skills/construction-site/SKILL.md
+          - skills/construction-site/references/*.md
+  skills:
+    - id: construction-costs
+      path: skills/construction-costs
+    - id: construction-site
+      path: skills/construction-site

@@ -1,6 +1,8 @@
 # Changelog
 
-- fix(construction-site): keep headless Chromium off the proxy
+## 0.2.11 — 2026-12-28
+
+- ci(publish): publish Construction to ACR alongside Tessl (#24)
 
 ## 0.2.10 — 2026-12-24
 
