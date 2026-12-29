@@ -9,7 +9,8 @@ so this script sends none.
 Commands, one JSON object on stdout:
   rows              {"rows": [[date, purpose, payee, amount, method], ...]}
                     every row of Sheet1!A:E.
-  check             Same input and output as lookup for date, payee and amount only.
+  check             Return {"match": <same payment row or null>} for a supplied row.
+                    Otherwise include "candidates" with row numbers and payees sharing date and amount.
   lookup            Same stdin as append. Read once and return {"match": <row number or null>}.
   append            stdin {"row": [date, purpose, payee, amount, method]}.
                     Refuses a row equal to an existing one with
@@ -19,6 +20,7 @@ Commands, one JSON object on stdout:
 Sheets parses entered cells and returns them formatted (2026-11-02 reads back
 as 11/2/2026, 12500 as $12,500.00), so rows compare as dates, amounts and
 case-insensitive text, never as raw strings.
+Exit 4 when Sheets confirms the append but readback fails. Inspect the returned range.
 Exit 1 on a config or Google failure, 2 on bad input.
 """
 
@@ -56,13 +58,18 @@ def normal(cell: str) -> object:
         except ValueError:
             pass
     try:
-        return Decimal(text.replace("$", "").replace(",", ""))
+        amount = Decimal(text.replace("$", "").replace(",", ""))
     except InvalidOperation:
         return text.casefold()
+    return amount if amount.is_finite() else text.casefold()
 
 
 def same(left: list[str], right: list[str]) -> bool:
     return [normal(c) for c in left] == [normal(c) for c in right]
+
+
+class ReadbackError(ValueError):
+    """Sheets acknowledged the write but confirmation failed."""
 
 
 class BadInput(ValueError):
@@ -93,12 +100,21 @@ def rows(sid: str) -> list[list[str]]:
     return call("GET", path).get("values", [])
 
 
-def lookup(sid: str, row: list[str], *, payment_only: bool = False) -> int | None:
-    """Screen possible payments before approval, verify the full row after it."""
-    fields = (0, 2, 3) if payment_only else range(FIELDS)
-    expected = [row[i] for i in fields]
+def check(sid: str, row: list[str]) -> dict:
+    """Keep possible payee aliases visible without deciding identity from a name."""
+    candidates = []
     for number, existing in enumerate(rows(sid), start=1):
-        if len(existing) > fields[-1] and same([existing[i] for i in fields], expected):
+        if len(existing) < 4 or not same([existing[0], existing[3]], [row[0], row[3]]):
+            continue
+        if normal(existing[2]) == normal(row[2]):
+            return {"match": number}
+        candidates.append({"number": number, "payee": existing[2]})
+    return {"match": None, "candidates": candidates}
+
+
+def lookup(sid: str, row: list[str]) -> int | None:
+    for number, existing in enumerate(rows(sid), start=1):
+        if same(existing, row):
             return number
     return None
 
@@ -112,11 +128,14 @@ def append(sid: str, row: list[str]) -> dict:
     )
     path = f"{sid}/values/{urllib.parse.quote(RANGE)}:append?{query}"
     written = call("POST", path, {"values": [row]})["updates"]["updatedRange"]
-    readback = call("GET", f"{sid}/values/{urllib.parse.quote(written)}").get(
-        "values", []
-    )
+    try:
+        readback = call("GET", f"{sid}/values/{urllib.parse.quote(written)}").get(
+            "values", []
+        )
+    except (OSError, ValueError, urllib.error.URLError) as error:
+        raise ReadbackError(written) from error
     if len(readback) != 1 or not same(readback[0], row):
-        raise ValueError(f"readback mismatch at {written}; check the sheet")
+        raise ReadbackError(written)
     return {"appended": written, "row": row}
 
 
@@ -150,8 +169,17 @@ def main(argv: list[str]) -> int:
             sid = sheet_id()
             if argv == ["append"]:
                 result = append(sid, row)
+            elif argv == ["check"]:
+                result = check(sid, row)
             else:
-                result = {"match": lookup(sid, row, payment_only=argv == ["check"])}
+                result = {"match": lookup(sid, row)}
+    except ReadbackError as error:
+        print(json.dumps({"unverified_range": str(error)}))
+        print(
+            "Sheets accepted the row. Inspect the returned range before further action.",
+            file=sys.stderr,
+        )
+        return 4
     except BadInput as error:
         sys.stderr.write(f"costs: {error}\n")
         return 2

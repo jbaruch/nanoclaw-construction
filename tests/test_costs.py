@@ -138,6 +138,40 @@ class CostsTests(unittest.TestCase):
         self.assertEqual((code, out), (0, {"match": 2}))
         self.assertEqual([method for method, _ in sheet.calls], ["GET"])
 
+    def test_possible_payee_alias_is_returned_for_review(self):
+        sheet = FakeSheet([ROW])
+        entered = [*ROW[:2], ROW[2] + " LLC", *ROW[3:]]
+        code, out = self.run_cli(["check"], json.dumps({"row": entered}), sheet=sheet)
+        self.assertEqual(
+            (code, out),
+            (0, {"match": None, "candidates": [{"number": 1, "payee": ROW[2]}]}),
+        )
+
+    def test_nan_payee_verifies_and_cannot_be_appended_twice(self):
+        sheet = FakeSheet([])
+        row = [*ROW[:2], "Nan", *ROW[3:]]
+        raw = json.dumps({"row": row})
+        code, out = self.run_cli(["append"], raw, sheet=sheet)
+        self.assertEqual((code, out["appended"]), (0, "Sheet1!A1:E1"))
+        self.assertEqual(self.run_cli(["lookup"], raw, sheet=sheet), (0, {"match": 1}))
+        self.assertEqual(
+            self.run_cli(["append"], raw, sheet=sheet), (3, {"duplicate": 1})
+        )
+        self.assertEqual(len(sheet.values), 1)
+
+    def test_reformatted_date_preserves_acknowledged_range(self):
+        sheet = FakeSheet([], reformat=True)
+        entered = ["Nov 2, 2026", *ROW[1:]]
+        with mock.patch(
+            __name__ + ".formatted",
+            side_effect=lambda c: "11/2/2026" if c == entered[0] else c,
+        ):
+            code, out = self.run_cli(
+                ["append"], json.dumps({"row": entered}), sheet=sheet
+            )
+        self.assertEqual((code, out), (4, {"unverified_range": "Sheet1!A1:E1"}))
+        self.assertEqual(len(sheet.values), 1)
+
     def test_lookup_reports_absence_without_appending(self):
         sheet = FakeSheet([[*ROW[:4], "Cash"]])
         code, out = self.run_cli(["lookup"], json.dumps({"row": ROW}), sheet=sheet)

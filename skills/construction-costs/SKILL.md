@@ -36,7 +36,7 @@ Pass `{"row": [date, purpose, payee, amount, method]}` on stdin.
 python3 "${SKILL_MOUNT}construction-costs/scripts/costs.py" check
 ```
 
-On error, report the sanitized diagnostic, ask Baruch to check the input and sheet access and finish here. For a `match` row number, flag a possible duplicate there and finish here. Otherwise proceed immediately to Step 4.
+On error, report the sanitized diagnostic, ask Baruch to check the input and sheet access and finish here. For a `match` row number, flag a possible duplicate there and finish here. Review `candidates` for payee aliases. On a likely duplicate, flag the row and finish here. Otherwise use the sheet’s spelling for a known payee and proceed immediately to Step 4.
 
 ## Step 4 — Ask Baruch
 
@@ -44,7 +44,7 @@ Send one card through `mcp__nanoclaw__send_message` with `owner.answer.v1`
 buttons «Записать» / «Не надо», following the `jbaruch/nanoclaw-admin` rule
 `rules/owner-answer-buttons.md`. Use each label for both `label` and
 `payload.label`, with `action` set to `owner.answer.v1`. The card
-text shows the five cells and where they came from. Finish here.
+text shows the five cells, their sources and any uncertain candidate rows. Approval also confirms this is a distinct payment. Finish here.
 Resume at Step 5 only on Baruch’s «Записать» for that card. On «Не надо» or unclear approval, write nothing and finish here.
 
 ## Step 5 — Write the row
@@ -58,7 +58,9 @@ python3 "${SKILL_MOUNT}construction-costs/scripts/costs.py" append
 - Exit 0: confirm the written range and finish here.
 - Exit 3: report the duplicate row number and finish here.
 - Exit 2: report the input error and request corrected cells. Finish here.
+- Exit 4: tell Baruch Sheets wrote the row at `unverified_range` but verification failed. Ask him to inspect that range. Finish here without lookup or retry.
 - Exit 1: report the sanitized diagnostic and proceed immediately to Step 6.
+- On missing output or an unexpected exit, report the write as unverified and ask Baruch to inspect the sheet. Finish here.
 
 ## Step 6 — Verify an uncertain write
 
@@ -68,4 +70,4 @@ Pass the same approved JSON on stdin once. Never retry the append.
 python3 "${SKILL_MOUNT}construction-costs/scripts/costs.py" lookup
 ```
 
-On success, tell Baruch the matching row number from `match` or, for `null`, that the row was absent at read time. Only Baruch can authorize a new attempt with a fresh card. On lookup error or missing output, report the write as unverified with the sanitized diagnostic and ask him to check the sheet. Finish here.
+On a match, report its row number and finish here. On `null`, report that no exact match was found. On failure, include the sanitized diagnostic. In both cases tell Baruch the write remains unverified, ask him to inspect the sheet and finish here. Never offer a retry.
