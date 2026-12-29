@@ -153,6 +153,30 @@ class CostsTests(unittest.TestCase):
         code, out = self.run_cli(["check"], json.dumps({"row": entered}), sheet=sheet)
         self.assertEqual((code, out), (0, {"candidates": [{"number": 1, "row": ROW}]}))
 
+    def test_currency_readback_lookup_and_duplicate_refusal(self):
+        for entered, shown in (
+            ("-1250", "-$1,250.00"),
+            ("12500", "$ 12,500.00"),
+            ("-50", "$-50.00"),
+        ):
+            with self.subTest(shown=shown):
+                sheet = FakeSheet([], reformat=True)
+                raw = json.dumps({"row": [*ROW[:3], entered, ROW[4]]})
+                with mock.patch(
+                    __name__ + ".formatted",
+                    side_effect=[*ROW[:3], shown, ROW[4]],
+                ):
+                    code, out = self.run_cli(["append"], raw, sheet=sheet)
+                self.assertEqual(code, 0)
+                self.assertEqual(out["appended"], "Sheet1!A1:E1")
+                self.assertEqual(
+                    self.run_cli(["lookup"], raw, sheet=sheet), (0, {"match": 1})
+                )
+                self.assertEqual(
+                    self.run_cli(["append"], raw, sheet=sheet), (3, {"duplicate": 1})
+                )
+                self.assertEqual(len(sheet.values), 1)
+
     def test_lookup_finds_formatted_row_without_writing(self):
         sheet = FakeSheet([["header"], ROW])
         entered = [*ROW[:3], "12500", ROW[4].lower()]
@@ -218,7 +242,7 @@ class CostsTests(unittest.TestCase):
 
     def test_sheet_failure_reports_status_without_request_details(self):
         error = self.costs.urllib.error.HTTPError(
-            "private-url", 403, "private-body", None, None
+            "private-url", 403, "private-body", None, io.BytesIO()
         )
         with (
             mock.patch.object(self.costs, "rows", side_effect=error),

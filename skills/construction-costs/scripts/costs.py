@@ -35,7 +35,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 CONFIG = Path(
@@ -59,9 +59,18 @@ def normal(cell: str) -> object:
             return datetime.strptime(text, fmt).date()
         except ValueError:
             pass
-    if re.fullmatch(r"\$?[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?", text):
-        return Decimal(text.replace("$", "").replace(",", ""))
-    return text.casefold()
+    # Sheets may put the sign on either side of the currency symbol, and
+    # accounting formats can leave space between the symbol and the amount.
+    number = re.sub(r"^([+-]?)\s*\$\s*", r"\1", text)
+    if "," in number and not re.fullmatch(
+        r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]*)?(?:[Ee][+-]?[0-9]+)?", number
+    ):
+        return text.casefold()
+    try:
+        amount = Decimal(number.replace(",", ""))
+    except InvalidOperation:
+        return text.casefold()
+    return amount if amount.is_finite() else text.casefold()
 
 
 def same(left: list[str], right: list[str]) -> bool:
