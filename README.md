@@ -29,7 +29,7 @@ identical row and reads the written row back. It needs a Google Sheets connectio
 main's OneCLI tier and `/workspace/group/construction-costs.json` with the `sheet_id`.
 It never creates bank payments.
 
-Run checks with the pinned `requirements-dev.txt` tools and unittest.
+Install `requirements-dev.txt` and run `unittest-parallel -j 4 --level test -s tests` to reproduce the public CI suite.
 
 ## Dependency updates
 
