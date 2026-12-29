@@ -9,8 +9,6 @@ so this script sends none.
 Commands, one JSON object on stdout:
   rows              {"rows": [[date, purpose, payee, amount, method], ...]}
                     every row of Sheet1!A:E.
-  check             Return {"match": <same payment row or null>} for a supplied row.
-                    Otherwise include "candidates" with row numbers and payees sharing date and amount.
   lookup            Same stdin as append. Read once and return {"match": <row number or null>}.
   append            stdin {"row": [date, purpose, payee, amount, method]}.
                     Refuses a row equal to an existing one with
@@ -26,6 +24,7 @@ Exit 1 on a config or Google failure, 2 on bad input.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
@@ -100,18 +99,6 @@ def rows(sid: str) -> list[list[str]]:
     return call("GET", path).get("values", [])
 
 
-def check(sid: str, row: list[str]) -> dict:
-    """Keep possible payee aliases visible without deciding identity from a name."""
-    candidates = []
-    for number, existing in enumerate(rows(sid), start=1):
-        if len(existing) < 4 or not same([existing[0], existing[3]], [row[0], row[3]]):
-            continue
-        if normal(existing[2]) == normal(row[2]):
-            return {"match": number}
-        candidates.append({"number": number, "payee": existing[2]})
-    return {"match": None, "candidates": candidates}
-
-
 def lookup(sid: str, row: list[str]) -> int | None:
     for number, existing in enumerate(rows(sid), start=1):
         if same(existing, row):
@@ -132,7 +119,7 @@ def append(sid: str, row: list[str]) -> dict:
         readback = call("GET", f"{sid}/values/{urllib.parse.quote(written)}").get(
             "values", []
         )
-    except (OSError, ValueError, urllib.error.URLError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise ReadbackError(written) from error
     if len(readback) != 1 or not same(readback[0], row):
         raise ReadbackError(written)
@@ -156,9 +143,9 @@ def parse_row(raw: str) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if argv not in (["rows"], ["check"], ["lookup"], ["append"]):
+    if argv not in (["rows"], ["lookup"], ["append"]):
         sys.stderr.write(
-            'usage: costs.py rows | costs.py check|lookup|append < {"row": [...]}\n'
+            'usage: costs.py rows | costs.py lookup|append < {"row": [...]}\n'
         )
         return 2
     try:
@@ -169,23 +156,25 @@ def main(argv: list[str]) -> int:
             sid = sheet_id()
             if argv == ["append"]:
                 result = append(sid, row)
-            elif argv == ["check"]:
-                result = check(sid, row)
             else:
                 result = {"match": lookup(sid, row)}
     except ReadbackError as error:
         print(json.dumps({"unverified_range": str(error)}))
+        cause = error.__cause__
+        reason = type(cause).__name__ if cause else "cell mismatch"
+        if isinstance(cause, urllib.error.HTTPError):
+            reason += f" (HTTP {cause.code})"
         print(
-            "Sheets accepted the row. Inspect the returned range before further action.",
+            f"Sheets accepted the row. Readback: {reason}. Inspect the returned range.",
             file=sys.stderr,
         )
         return 4
     except BadInput as error:
         sys.stderr.write(f"costs: {error}\n")
         return 2
-    except (OSError, ValueError, KeyError, urllib.error.URLError) as error:
+    except (OSError, ValueError, KeyError, http.client.HTTPException) as error:
         sys.stderr.write(
-            f"costs: {type(error).__name__}: {error}; check {CONFIG} and the OneCLI Sheets connection\n"
+            f"costs: {type(error).__name__}; check {CONFIG} and the OneCLI Sheets connection\n"
         )
         return 1
     print(json.dumps(result, ensure_ascii=False))

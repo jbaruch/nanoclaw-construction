@@ -132,21 +132,6 @@ class CostsTests(unittest.TestCase):
         self.assertEqual((code, out), (0, {"match": 2}))
         self.assertEqual([method for method, _ in sheet.calls], ["GET"])
 
-    def test_check_flags_possible_duplicate_before_approval(self):
-        sheet = FakeSheet([["header"], [*ROW[:4], "Cash"]])
-        code, out = self.run_cli(["check"], json.dumps({"row": ROW}), sheet=sheet)
-        self.assertEqual((code, out), (0, {"match": 2}))
-        self.assertEqual([method for method, _ in sheet.calls], ["GET"])
-
-    def test_possible_payee_alias_is_returned_for_review(self):
-        sheet = FakeSheet([ROW])
-        entered = [*ROW[:2], ROW[2] + " LLC", *ROW[3:]]
-        code, out = self.run_cli(["check"], json.dumps({"row": entered}), sheet=sheet)
-        self.assertEqual(
-            (code, out),
-            (0, {"match": None, "candidates": [{"number": 1, "payee": ROW[2]}]}),
-        )
-
     def test_nan_payee_verifies_and_cannot_be_appended_twice(self):
         sheet = FakeSheet([])
         row = [*ROW[:2], "Nan", *ROW[3:]]
@@ -171,6 +156,24 @@ class CostsTests(unittest.TestCase):
             )
         self.assertEqual((code, out), (4, {"unverified_range": "Sheet1!A1:E1"}))
         self.assertEqual(len(sheet.values), 1)
+
+    def test_truncated_readback_keeps_acknowledged_range(self):
+        sheet = FakeSheet([])
+        send = sheet.urlopen
+
+        def truncate(request, timeout):
+            if len(sheet.calls) == 2:
+                raise self.costs.http.client.IncompleteRead(b"private cell")
+            return send(request, timeout)
+
+        with (
+            mock.patch.object(sheet, "urlopen", truncate),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as err,
+        ):
+            result = self.run_cli(["append"], json.dumps({"row": ROW}), sheet=sheet)
+        self.assertEqual(result, (4, {"unverified_range": "Sheet1!A1:E1"}))
+        self.assertIn("IncompleteRead", err.getvalue())
+        self.assertNotIn("private cell", err.getvalue())
 
     def test_lookup_reports_absence_without_appending(self):
         sheet = FakeSheet([[*ROW[:4], "Cash"]])
