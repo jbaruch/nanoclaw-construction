@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.12 — 2026-12-29
+
+- fix(skills): verify uncertain sheet writes before closing
+
 ## 0.2.11 — 2026-12-28
 
 - ci(publish): publish Construction to ACR alongside Tessl (#24)
