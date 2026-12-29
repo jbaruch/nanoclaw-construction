@@ -105,8 +105,8 @@ class HealthTests(SiteCase):
         self.assertEqual(result["problems"], [])
 
     def test_a_frame_still_on_its_way_is_not_missing(self) -> None:
-        self.slots("07:00", "14:05")
-        just_after_slot = datetime(2026, 11, 2, 20, 10, 30, tzinfo=UTC)
+        self.frame("07:00")
+        just_after_slot = datetime(2026, 11, 2, 13, 5, 30, tzinfo=UTC)
         self.assertEqual(self.health(just_after_slot)["missing"], 0)
 
     def test_a_hole_reports_the_gap_and_the_count(self) -> None:
@@ -121,7 +121,7 @@ class HealthTests(SiteCase):
         self.assertIn("gap 10:00 to 10:30, 30 minutes", result["problems"])
 
     def test_a_stale_newest_frame_during_capture_hours_comes_up(self) -> None:
-        self.slots("07:00", "09:00")
+        self.frame("09:00")
         problems = self.health()["problems"]
         self.assertIn("newest frame is 310 minutes old", problems)
 
@@ -201,7 +201,7 @@ class SelectionTests(SiteCase):
 
         def fake_render(page, width, height):
             pages.append(page)
-            return Path("/tmp/sheet.png")
+            return self.root / "sheet.png"
 
         args = frames.parser().parse_args(argv)
         with mock.patch.object(frames, "render", fake_render):
@@ -269,16 +269,25 @@ class SelectionTests(SiteCase):
 
     def test_empty_selection_and_bad_arguments_refuse(self) -> None:
         self.frame("07:00")
-        for argv in (
-            ["sheet", "--window", "12:00-13:00", "--step", "5"],
-            ["sheet", "--window", "07:00-08:00"],
-            ["sheet", "--window", "bad", "--step", "5"],
-            ["sheet", "--at", "2026-11-05T10:00"],
-            ["sheet", "--at", "not-a-time"],
-            ["sheet", "--at", "2026-11-02T07:00", "--crop", "1,2"],
-            ["sheet", "--at", "2026-11-02T07:00", "--window", "07:00-08:00"],
+        for argv, diagnostic in (
+            (
+                ["sheet", "--window", "12:00-13:00", "--step", "5"],
+                "No frames in that window",
+            ),
+            (["sheet", "--window", "07:00-08:00"], "--window with --step"),
+            (["sheet", "--window", "bad", "--step", "5"], "HH:MM-HH:MM"),
+            (["sheet", "--at", "2026-11-05T10:00"], "No scheduled frame on 2026-11-05"),
+            (["sheet", "--at", "not-a-time"], "YYYY-MM-DDTHH:MM"),
+            (["sheet", "--at", "2026-11-02T07:00", "--crop", "1,2"], "x,y,w,h"),
+            (
+                ["sheet", "--at", "2026-11-02T07:00", "--window", "07:00-08:00"],
+                "--at alone",
+            ),
         ):
-            with self.subTest(argv=argv), self.assertRaises(frames.SiteError):
+            with (
+                self.subTest(argv=argv),
+                self.assertRaisesRegex(frames.SiteError, diagnostic),
+            ):
                 self.rendered(argv)
 
 

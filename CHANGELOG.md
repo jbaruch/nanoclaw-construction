@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.13 — 2026-12-29
+
+- test(ci): audit construction tests and run four unittest workers
+
 ## 0.2.12 — 2026-12-29
 
 - fix(skills): verify uncertain sheet writes before closing

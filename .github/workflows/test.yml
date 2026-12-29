@@ -1,7 +1,10 @@
 name: Test construction contracts
 
 on:
+  workflow_call:
   push:
+    branches-ignore: [main]
+    tags: ["**"]
   pull_request:
 
 permissions:
@@ -29,4 +32,4 @@ jobs:
       - run: ruff check skills tests .github/scripts/
       - run: ruff format --check skills tests .github/scripts/
       - run: pyright
-      - run: python -m unittest discover -s tests -v
+      - run: unittest-parallel -j ${{ github.event.repository.private && 2 || 4 }} --level test -s tests -v
