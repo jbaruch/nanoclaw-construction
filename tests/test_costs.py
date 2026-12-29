@@ -125,6 +125,32 @@ class CostsTests(unittest.TestCase):
         code, out = self.run_cli(["append"], json.dumps({"row": again}), sheet=sheet)
         self.assertEqual((code, out), (3, {"duplicate": 2}))
 
+    def test_lookup_finds_formatted_row_without_writing(self):
+        sheet = FakeSheet([["header"], ROW])
+        entered = [*ROW[:3], "12500", ROW[4].lower()]
+        code, out = self.run_cli(["lookup"], json.dumps({"row": entered}), sheet=sheet)
+        self.assertEqual((code, out), (0, {"match": 2}))
+        self.assertEqual([method for method, _ in sheet.calls], ["GET"])
+
+    def test_check_flags_possible_duplicate_before_approval(self):
+        sheet = FakeSheet([["header"], [*ROW[:4], "Cash"]])
+        code, out = self.run_cli(["check"], json.dumps({"row": ROW}), sheet=sheet)
+        self.assertEqual((code, out), (0, {"match": 2}))
+        self.assertEqual([method for method, _ in sheet.calls], ["GET"])
+
+    def test_lookup_reports_absence_without_appending(self):
+        sheet = FakeSheet([[*ROW[:4], "Cash"]])
+        code, out = self.run_cli(["lookup"], json.dumps({"row": ROW}), sheet=sheet)
+        self.assertEqual((code, out), (0, {"match": None}))
+        self.assertEqual([method for method, _ in sheet.calls], ["GET"])
+
+    def test_lookup_failure_is_not_absence(self):
+        with mock.patch.object(self.costs, "rows", side_effect=OSError("offline")):
+            code, out = self.run_cli(
+                ["lookup"], json.dumps({"row": ROW}), sheet=FakeSheet([])
+            )
+        self.assertEqual((code, out), (1, None))
+
     def test_a_short_row_is_bad_input(self):
         sheet = FakeSheet([])
         code, out = self.run_cli(["append"], json.dumps({"row": ROW[:4]}), sheet=sheet)

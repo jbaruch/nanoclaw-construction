@@ -9,6 +9,8 @@ so this script sends none.
 Commands, one JSON object on stdout:
   rows              {"rows": [[date, purpose, payee, amount, method], ...]}
                     every row of Sheet1!A:E.
+  check             Same input and output as lookup for date, payee and amount only.
+  lookup            Same stdin as append. Read once and return {"match": <row number or null>}.
   append            stdin {"row": [date, purpose, payee, amount, method]}.
                     Refuses a row equal to an existing one with
                     {"duplicate": <sheet row number>} and exit 3. Otherwise
@@ -91,10 +93,20 @@ def rows(sid: str) -> list[list[str]]:
     return call("GET", path).get("values", [])
 
 
-def append(sid: str, row: list[str]) -> dict:
+def lookup(sid: str, row: list[str], *, payment_only: bool = False) -> int | None:
+    """Screen possible payments before approval, verify the full row after it."""
+    fields = (0, 2, 3) if payment_only else range(FIELDS)
+    expected = [row[i] for i in fields]
     for number, existing in enumerate(rows(sid), start=1):
-        if same(existing, row):
-            return {"duplicate": number}
+        if len(existing) > fields[-1] and same([existing[i] for i in fields], expected):
+            return number
+    return None
+
+
+def append(sid: str, row: list[str]) -> dict:
+    number = lookup(sid, row)
+    if number is not None:
+        return {"duplicate": number}
     query = urllib.parse.urlencode(
         {"valueInputOption": "USER_ENTERED", "insertDataOption": "INSERT_ROWS"}
     )
@@ -104,7 +116,7 @@ def append(sid: str, row: list[str]) -> dict:
         "values", []
     )
     if len(readback) != 1 or not same(readback[0], row):
-        raise ValueError(f"wrote {written} but read back {readback!r}; check the sheet")
+        raise ValueError(f"readback mismatch at {written}; check the sheet")
     return {"appended": written, "row": row}
 
 
@@ -125,13 +137,21 @@ def parse_row(raw: str) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if argv not in (["rows"], ["append"]):
-        sys.stderr.write('usage: costs.py rows | costs.py append < {"row": [...]}\n')
+    if argv not in (["rows"], ["check"], ["lookup"], ["append"]):
+        sys.stderr.write(
+            'usage: costs.py rows | costs.py check|lookup|append < {"row": [...]}\n'
+        )
         return 2
     try:
-        row = parse_row(sys.stdin.read()) if argv == ["append"] else None
-        sid = sheet_id()
-        result = {"rows": rows(sid)} if row is None else append(sid, row)
+        if argv == ["rows"]:
+            result = {"rows": rows(sheet_id())}
+        else:
+            row = parse_row(sys.stdin.read())
+            sid = sheet_id()
+            if argv == ["append"]:
+                result = append(sid, row)
+            else:
+                result = {"match": lookup(sid, row, payment_only=argv == ["check"])}
     except BadInput as error:
         sys.stderr.write(f"costs: {error}\n")
         return 2
