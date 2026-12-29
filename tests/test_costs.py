@@ -125,6 +125,136 @@ class CostsTests(unittest.TestCase):
         code, out = self.run_cli(["append"], json.dumps({"row": again}), sheet=sheet)
         self.assertEqual((code, out), (3, {"duplicate": 2}))
 
+    def test_check_keeps_uncertain_formats_and_payee_aliases(self):
+        alias = [*ROW[:2], "Acme Builders LLC", *ROW[3:]]
+        unknown = ["Nov 2, 2026", *ROW[1:3], "USD 12,500.00", ROW[4]]
+        sheet = FakeSheet(
+            [alias, unknown, ["2026-10-31", *ROW[1:]], [*ROW[:3], "30", ROW[4]]]
+        )
+        entered = ["11/2/2026", *ROW[1:3], "12500", ROW[4]]
+        code, out = self.run_cli(["check"], json.dumps({"row": entered}), sheet=sheet)
+        self.assertEqual(
+            (code, out),
+            (
+                0,
+                {
+                    "candidates": [
+                        {"number": 1, "row": alias},
+                        {"number": 2, "row": unknown},
+                    ]
+                },
+            ),
+        )
+        self.assertEqual([method for method, _ in sheet.calls], ["GET"])
+
+    def test_unrecognized_decimal_separator_keeps_the_candidate(self):
+        sheet = FakeSheet([ROW])
+        entered = [*ROW[:3], "12500,00", ROW[4]]
+        code, out = self.run_cli(["check"], json.dumps({"row": entered}), sheet=sheet)
+        self.assertEqual((code, out), (0, {"candidates": [{"number": 1, "row": ROW}]}))
+
+    def test_currency_readback_lookup_and_duplicate_refusal(self):
+        for entered, shown in (
+            ("-1250", "-$1,250.00"),
+            ("12500", "$ 12,500.00"),
+            ("-50", "$-50.00"),
+        ):
+            with self.subTest(shown=shown):
+                sheet = FakeSheet([], reformat=True)
+                raw = json.dumps({"row": [*ROW[:3], entered, ROW[4]]})
+                with mock.patch(
+                    __name__ + ".formatted",
+                    side_effect=[*ROW[:3], shown, ROW[4]],
+                ):
+                    code, out = self.run_cli(["append"], raw, sheet=sheet)
+                self.assertEqual(code, 0)
+                self.assertEqual(out["appended"], "Sheet1!A1:E1")
+                self.assertEqual(
+                    self.run_cli(["lookup"], raw, sheet=sheet), (0, {"match": 1})
+                )
+                self.assertEqual(
+                    self.run_cli(["append"], raw, sheet=sheet), (3, {"duplicate": 1})
+                )
+                self.assertEqual(len(sheet.values), 1)
+
+    def test_lookup_finds_formatted_row_without_writing(self):
+        sheet = FakeSheet([["header"], ROW])
+        entered = [*ROW[:3], "12500", ROW[4].lower()]
+        code, out = self.run_cli(["lookup"], json.dumps({"row": entered}), sheet=sheet)
+        self.assertEqual((code, out), (0, {"match": 2}))
+        self.assertEqual([method for method, _ in sheet.calls], ["GET"])
+
+    def test_nan_payee_verifies_and_cannot_be_appended_twice(self):
+        sheet = FakeSheet([])
+        row = [*ROW[:2], "Nan", *ROW[3:]]
+        raw = json.dumps({"row": row})
+        code, out = self.run_cli(["append"], raw, sheet=sheet)
+        self.assertEqual((code, out["appended"]), (0, "Sheet1!A1:E1"))
+        self.assertEqual(self.run_cli(["lookup"], raw, sheet=sheet), (0, {"match": 1}))
+        self.assertEqual(
+            self.run_cli(["append"], raw, sheet=sheet), (3, {"duplicate": 1})
+        )
+        self.assertEqual(len(sheet.values), 1)
+
+    def test_reformatted_date_preserves_acknowledged_range(self):
+        sheet = FakeSheet([], reformat=True)
+        entered = ["Nov 2, 2026", *ROW[1:]]
+        with mock.patch(
+            __name__ + ".formatted",
+            side_effect=lambda c: "11/2/2026" if c == entered[0] else c,
+        ):
+            code, out = self.run_cli(
+                ["append"], json.dumps({"row": entered}), sheet=sheet
+            )
+        self.assertEqual((code, out), (4, {"unverified_range": "Sheet1!A1:E1"}))
+        self.assertEqual(len(sheet.values), 1)
+
+    def test_truncated_readback_keeps_acknowledged_range(self):
+        sheet = FakeSheet([])
+        send = sheet.urlopen
+
+        def truncate(request, timeout):
+            if len(sheet.calls) == 2:
+                raise self.costs.http.client.IncompleteRead(b"private cell")
+            return send(request, timeout)
+
+        with (
+            mock.patch.object(sheet, "urlopen", truncate),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as err,
+        ):
+            result = self.run_cli(["append"], json.dumps({"row": ROW}), sheet=sheet)
+        self.assertEqual(result, (4, {"unverified_range": "Sheet1!A1:E1"}))
+        self.assertIn("IncompleteRead", err.getvalue())
+        self.assertNotIn("private cell", err.getvalue())
+
+    def test_lookup_reports_absence_without_appending(self):
+        sheet = FakeSheet([[*ROW[:4], "Cash"]])
+        code, out = self.run_cli(["lookup"], json.dumps({"row": ROW}), sheet=sheet)
+        self.assertEqual((code, out), (0, {"match": None}))
+        self.assertEqual([method for method, _ in sheet.calls], ["GET"])
+
+    def test_lookup_failure_is_not_absence(self):
+        with mock.patch.object(self.costs, "rows", side_effect=OSError("offline")):
+            code, out = self.run_cli(
+                ["lookup"], json.dumps({"row": ROW}), sheet=FakeSheet([])
+            )
+        self.assertEqual((code, out), (1, None))
+
+    def test_sheet_failure_reports_status_without_request_details(self):
+        error = self.costs.urllib.error.HTTPError(
+            "private-url", 403, "private-body", None, io.BytesIO()
+        )
+        with (
+            mock.patch.object(self.costs, "rows", side_effect=error),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as err,
+        ):
+            result = self.run_cli(
+                ["check"], json.dumps({"row": ROW}), sheet=FakeSheet([])
+            )
+        self.assertEqual(result, (1, None))
+        self.assertIn("HTTP 403", err.getvalue())
+        self.assertNotIn("private-", err.getvalue())
+
     def test_a_short_row_is_bad_input(self):
         sheet = FakeSheet([])
         code, out = self.run_cli(["append"], json.dumps({"row": ROW[:4]}), sheet=sheet)

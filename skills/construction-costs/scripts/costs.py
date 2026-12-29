@@ -9,6 +9,9 @@ so this script sends none.
 Commands, one JSON object on stdout:
   rows              {"rows": [[date, purpose, payee, amount, method], ...]}
                     every row of Sheet1!A:E.
+  check             Same stdin as append. Return {"candidates": [{"number", "row"}, ...]}.
+                    Keep ambiguous formats for review. Never writes.
+  lookup            Same stdin as append. Read once and return {"match": <row number or null>}.
   append            stdin {"row": [date, purpose, payee, amount, method]}.
                     Refuses a row equal to an existing one with
                     {"duplicate": <sheet row number>} and exit 3. Otherwise
@@ -17,18 +20,21 @@ Commands, one JSON object on stdout:
 Sheets parses entered cells and returns them formatted (2026-11-02 reads back
 as 11/2/2026, 12500 as $12,500.00), so rows compare as dates, amounts and
 case-insensitive text, never as raw strings.
+Exit 4 when Sheets confirms the append but readback fails. Inspect the returned range.
 Exit 1 on a config or Google failure, 2 on bad input.
 """
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -53,14 +59,26 @@ def normal(cell: str) -> object:
             return datetime.strptime(text, fmt).date()
         except ValueError:
             pass
+    # Sheets may put the sign on either side of the currency symbol, and
+    # accounting formats can leave space between the symbol and the amount.
+    number = re.sub(r"^([+-]?)\s*\$\s*", r"\1", text)
+    if "," in number and not re.fullmatch(
+        r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]*)?(?:[Ee][+-]?[0-9]+)?", number
+    ):
+        return text.casefold()
     try:
-        return Decimal(text.replace("$", "").replace(",", ""))
+        amount = Decimal(number.replace(",", ""))
     except InvalidOperation:
         return text.casefold()
+    return amount if amount.is_finite() else text.casefold()
 
 
 def same(left: list[str], right: list[str]) -> bool:
     return [normal(c) for c in left] == [normal(c) for c in right]
+
+
+class ReadbackError(ValueError):
+    """Sheets acknowledged the write but confirmation failed."""
 
 
 class BadInput(ValueError):
@@ -91,20 +109,61 @@ def rows(sid: str) -> list[list[str]]:
     return call("GET", path).get("values", [])
 
 
-def append(sid: str, row: list[str]) -> dict:
+def candidates(sid: str, row: list[str]) -> list[dict]:
+    """Exclude a row only on a known date or amount mismatch."""
+    when, amount = normal(row[0]), normal(row[3])
+    result = []
+    for number, existing in enumerate(rows(sid), start=1):
+        if not existing or (number == 1 and existing[0].strip().casefold() == "date"):
+            continue
+        other_date = normal(existing[0])
+        if (
+            isinstance(when, date)
+            and isinstance(other_date, date)
+            and when != other_date
+        ):
+            continue
+        other_amount = normal(existing[3]) if len(existing) > 3 else None
+        if (
+            isinstance(amount, Decimal)
+            and isinstance(other_amount, Decimal)
+            and amount != other_amount
+        ):
+            continue
+        result.append({"number": number, "row": existing})
+    return result
+
+
+def failure_kind(error: BaseException) -> str:
+    if isinstance(error, urllib.error.HTTPError):
+        return f"HTTP {error.code}"
+    return type(error).__name__
+
+
+def lookup(sid: str, row: list[str]) -> int | None:
     for number, existing in enumerate(rows(sid), start=1):
         if same(existing, row):
-            return {"duplicate": number}
+            return number
+    return None
+
+
+def append(sid: str, row: list[str]) -> dict:
+    number = lookup(sid, row)
+    if number is not None:
+        return {"duplicate": number}
     query = urllib.parse.urlencode(
         {"valueInputOption": "USER_ENTERED", "insertDataOption": "INSERT_ROWS"}
     )
     path = f"{sid}/values/{urllib.parse.quote(RANGE)}:append?{query}"
     written = call("POST", path, {"values": [row]})["updates"]["updatedRange"]
-    readback = call("GET", f"{sid}/values/{urllib.parse.quote(written)}").get(
-        "values", []
-    )
+    try:
+        readback = call("GET", f"{sid}/values/{urllib.parse.quote(written)}").get(
+            "values", []
+        )
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        raise ReadbackError(written) from error
     if len(readback) != 1 or not same(readback[0], row):
-        raise ValueError(f"wrote {written} but read back {readback!r}; check the sheet")
+        raise ReadbackError(written)
     return {"appended": written, "row": row}
 
 
@@ -125,19 +184,38 @@ def parse_row(raw: str) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if argv not in (["rows"], ["append"]):
-        sys.stderr.write('usage: costs.py rows | costs.py append < {"row": [...]}\n')
+    if argv not in (["rows"], ["check"], ["lookup"], ["append"]):
+        sys.stderr.write(
+            'usage: costs.py rows | costs.py check|lookup|append < {"row": [...]}\n'
+        )
         return 2
     try:
-        row = parse_row(sys.stdin.read()) if argv == ["append"] else None
-        sid = sheet_id()
-        result = {"rows": rows(sid)} if row is None else append(sid, row)
+        if argv == ["rows"]:
+            result = {"rows": rows(sheet_id())}
+        else:
+            row = parse_row(sys.stdin.read())
+            sid = sheet_id()
+            if argv == ["check"]:
+                result = {"candidates": candidates(sid, row)}
+            elif argv == ["append"]:
+                result = append(sid, row)
+            else:
+                result = {"match": lookup(sid, row)}
+    except ReadbackError as error:
+        print(json.dumps({"unverified_range": str(error)}))
+        cause = error.__cause__
+        reason = failure_kind(cause) if cause else "cell mismatch"
+        print(
+            f"Sheets accepted the row. Readback: {reason}. Inspect the returned range.",
+            file=sys.stderr,
+        )
+        return 4
     except BadInput as error:
         sys.stderr.write(f"costs: {error}\n")
         return 2
-    except (OSError, ValueError, KeyError, urllib.error.URLError) as error:
+    except (OSError, ValueError, KeyError, http.client.HTTPException) as error:
         sys.stderr.write(
-            f"costs: {type(error).__name__}: {error}; check {CONFIG} and the OneCLI Sheets connection\n"
+            f"costs: {failure_kind(error)}; check {CONFIG} and the OneCLI Sheets connection\n"
         )
         return 1
     print(json.dumps(result, ensure_ascii=False))
