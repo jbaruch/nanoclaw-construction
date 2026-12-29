@@ -9,6 +9,8 @@ so this script sends none.
 Commands, one JSON object on stdout:
   rows              {"rows": [[date, purpose, payee, amount, method], ...]}
                     every row of Sheet1!A:E.
+  check             Same stdin as append. Return {"candidates": [{"number", "row"}, ...]}.
+                    Keep ambiguous formats for review. Never writes.
   lookup            Same stdin as append. Read once and return {"match": <row number or null>}.
   append            stdin {"row": [date, purpose, payee, amount, method]}.
                     Refuses a row equal to an existing one with
@@ -27,12 +29,13 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 
 CONFIG = Path(
@@ -56,11 +59,9 @@ def normal(cell: str) -> object:
             return datetime.strptime(text, fmt).date()
         except ValueError:
             pass
-    try:
-        amount = Decimal(text.replace("$", "").replace(",", ""))
-    except InvalidOperation:
-        return text.casefold()
-    return amount if amount.is_finite() else text.casefold()
+    if re.fullmatch(r"\$?[+-]?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?", text):
+        return Decimal(text.replace("$", "").replace(",", ""))
+    return text.casefold()
 
 
 def same(left: list[str], right: list[str]) -> bool:
@@ -97,6 +98,37 @@ def call(method: str, path: str, body: dict | None = None) -> dict:
 def rows(sid: str) -> list[list[str]]:
     path = f"{sid}/values/{urllib.parse.quote(RANGE)}"
     return call("GET", path).get("values", [])
+
+
+def candidates(sid: str, row: list[str]) -> list[dict]:
+    """Exclude a row only on a known date or amount mismatch."""
+    when, amount = normal(row[0]), normal(row[3])
+    result = []
+    for number, existing in enumerate(rows(sid), start=1):
+        if not existing or (number == 1 and existing[0].strip().casefold() == "date"):
+            continue
+        other_date = normal(existing[0])
+        if (
+            isinstance(when, date)
+            and isinstance(other_date, date)
+            and when != other_date
+        ):
+            continue
+        other_amount = normal(existing[3]) if len(existing) > 3 else None
+        if (
+            isinstance(amount, Decimal)
+            and isinstance(other_amount, Decimal)
+            and amount != other_amount
+        ):
+            continue
+        result.append({"number": number, "row": existing})
+    return result
+
+
+def failure_kind(error: BaseException) -> str:
+    if isinstance(error, urllib.error.HTTPError):
+        return f"HTTP {error.code}"
+    return type(error).__name__
 
 
 def lookup(sid: str, row: list[str]) -> int | None:
@@ -143,9 +175,9 @@ def parse_row(raw: str) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if argv not in (["rows"], ["lookup"], ["append"]):
+    if argv not in (["rows"], ["check"], ["lookup"], ["append"]):
         sys.stderr.write(
-            'usage: costs.py rows | costs.py lookup|append < {"row": [...]}\n'
+            'usage: costs.py rows | costs.py check|lookup|append < {"row": [...]}\n'
         )
         return 2
     try:
@@ -154,16 +186,16 @@ def main(argv: list[str]) -> int:
         else:
             row = parse_row(sys.stdin.read())
             sid = sheet_id()
-            if argv == ["append"]:
+            if argv == ["check"]:
+                result = {"candidates": candidates(sid, row)}
+            elif argv == ["append"]:
                 result = append(sid, row)
             else:
                 result = {"match": lookup(sid, row)}
     except ReadbackError as error:
         print(json.dumps({"unverified_range": str(error)}))
         cause = error.__cause__
-        reason = type(cause).__name__ if cause else "cell mismatch"
-        if isinstance(cause, urllib.error.HTTPError):
-            reason += f" (HTTP {cause.code})"
+        reason = failure_kind(cause) if cause else "cell mismatch"
         print(
             f"Sheets accepted the row. Readback: {reason}. Inspect the returned range.",
             file=sys.stderr,
@@ -174,7 +206,7 @@ def main(argv: list[str]) -> int:
         return 2
     except (OSError, ValueError, KeyError, http.client.HTTPException) as error:
         sys.stderr.write(
-            f"costs: {type(error).__name__}; check {CONFIG} and the OneCLI Sheets connection\n"
+            f"costs: {failure_kind(error)}; check {CONFIG} and the OneCLI Sheets connection\n"
         )
         return 1
     print(json.dumps(result, ensure_ascii=False))
