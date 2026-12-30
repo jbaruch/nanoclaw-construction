@@ -1,6 +1,6 @@
 schemaVersion: 1
 name: jbaruch/nanoclaw-construction
-version: 0.2.14
+version: 0.2.15
 description: Read the house build's site camera and review source-cited construction
   payment proposals through protected owner callbacks and a host-owned append journal.
 source:
