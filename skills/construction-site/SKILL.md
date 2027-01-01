@@ -8,6 +8,7 @@ description: >
   today", "is anyone on site" and "is the construction camera working". Reads
   camera frames only. Main only.
 cadence: "30 18 * * * (TZ=America/Chicago)"
+cadence_scope: main
 script: "scripts/digest-precheck.py"
 agentModel: "claude-opus-5-5[1m]"
 ---

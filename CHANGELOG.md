@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.16 — 2027-01-01
+
+- Schedule the site camera digest only in registered Main, where the morning brief reads it.
+
 ## 0.2.15 — 2026-12-30
 
 - ci(publish): gate publication on ACR skill lint
